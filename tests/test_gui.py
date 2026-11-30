@@ -8,21 +8,37 @@ import pytest
 from synth import GOOD, make_edf
 
 
+_ROOT = None
+
+
+def _root():
+    """One window root for all tests, as in the app (Windows Tk dislikes many roots)."""
+    global _ROOT
+    if _ROOT is None:
+        try:
+            _ROOT = tk.Tk()
+        except tk.TclError:
+            pytest.skip("no display")
+    return _ROOT
+
+
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "cfg"))
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
+    root = _root()
     from edf_relabel import gui
     monkeypatch.setattr(gui.messagebox, "askokcancel", lambda *a, **k: True)
     monkeypatch.setattr(gui.messagebox, "askyesno", lambda *a, **k: True)
     a = gui.App(root)
     root.update()
     yield a
-    root.destroy()
+    for w in list(root.winfo_children()):        # fresh window for the next test
+        try:
+            w.destroy()
+        except tk.TclError:
+            pass
+    root.update()
 
 
 def sha(p):
