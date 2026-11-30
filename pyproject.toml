@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "edf-relabel"
+version = "1.0.0"
+description = "Copy channel names from a good EDF/BDF onto EDFs of the same recording session, header only"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Boney Joseph, M.B.B.S." }]
+dependencies = ["tkinterdnd2>=0.4"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pyedflib", "numpy", "pillow"]
+icon = ["pillow", "numpy", "scipy"]   # only to regenerate the icon and theme
+
+[project.scripts]
+edf-relabel = "edf_relabel.cli:main"
+
+[project.gui-scripts]
+bnel-edf-relabel = "edf_relabel.gui:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+edf_relabel = ["assets/*.ico", "assets/*.png", "assets/theme/*/*.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
