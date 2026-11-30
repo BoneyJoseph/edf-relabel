@@ -76,26 +76,52 @@ def test_matches_and_held(tmp_path):
     own = core.read_header(make_edf(tmp_path / "c.edf", [n + "x" for n in GOOD]))
     c = core.compare(src, own)
     assert c.status == core.HELD and "own channel names" in c.cautions[0]
-    unit = core.read_header(make_edf(tmp_path / "d.edf", unit="mV"))
-    c = core.compare(src, unit)
-    assert c.status == core.HELD and any("Unit" in x for x in c.cautions)
-    pat = core.read_header(make_edf(tmp_path / "e.edf", patient="P02"))
-    assert core.compare(src, pat).status == core.HELD
 
 
-@pytest.mark.parametrize("kw,msg", [
-    ({"n": 11}, "channels"),
-    ({"bdf": True}, "format"),
-    ({"fs_override": {3: 512}}, "sampling rate"),
-    ({"annotations": False}, None),     # pyedflib still writes the annotation signal
+@pytest.mark.parametrize("kw", [
+    {"unit": "mV"},                      # units/ranges no longer compared
+    {"pmax": 1000.0},
+    {"fs_override": {3: 512}},           # sampling-rate drift doesn't block
+    {"fs": 250},
+    {"bdf": True},                       # EDF vs BDF doesn't matter for names
+    {"plus": False},                     # no annotation signal: names still map by order
 ])
-def test_mismatch_refused(tmp_path, kw, msg):
+def test_differences_that_dont_stop_it(tmp_path, kw):
     src = core.read_header(make_edf(tmp_path / "a.edf", GOOD))
-    tgt = make_edf(tmp_path / "b.edf", **kw)
+    tgt = make_edf(tmp_path / ("b.bdf" if kw.get("bdf") else "b.edf"), **kw)
     c = core.compare(src, core.read_header(tgt))
-    if msg is None:
-        return
-    assert c.status == core.MISMATCH and msg in " ".join(c.problems)
+    assert c.status == core.READY and not c.notes
+    new, _ = core.copy_names(src, tgt)
+    assert new.channel_labels == GOOD
+    assert new.labels.count("EDF Annotations") + new.labels.count("BDF Annotations") == \
+        (1 if kw.get("plus", True) else 0)
+
+
+def test_annotation_kept_when_source_is_plain(tmp_path):
+    src = core.read_header(make_edf(tmp_path / "a.edf", GOOD, plus=False))
+    tgt = make_edf(tmp_path / "b.edf")
+    new, _ = core.copy_names(src, tgt)
+    assert new.channel_labels == GOOD and "EDF Annotations" in new.labels
+    with pyedflib.EdfReader(str(tgt)) as r:
+        assert r.readAnnotations()[2][0] == "Lights off"
+
+
+def test_notes(tmp_path):
+    from datetime import datetime
+    src = core.read_header(make_edf(tmp_path / "a.edf", GOOD, start=datetime(2026, 3, 1, 5)))
+    pat = core.read_header(make_edf(tmp_path / "b.edf", patient="P02"))
+    c = core.compare(src, pat)
+    assert c.status == core.READY and "patient" in c.notes[0]
+    far = core.read_header(make_edf(tmp_path / "c.edf", start=datetime(2026, 5, 1, 5)))
+    c = core.compare(src, far)            # dates are ignored: long admissions happen
+    assert c.status == core.READY and not c.notes
+
+
+def test_mismatch_refused(tmp_path):
+    src = core.read_header(make_edf(tmp_path / "a.edf", GOOD))
+    tgt = make_edf(tmp_path / "b.edf", n=11)
+    c = core.compare(src, core.read_header(tgt))
+    assert c.status == core.MISMATCH and "11 channels vs 12" in c.problems[0]
     before = sha(tgt)
     with pytest.raises(core.EdfError):
         core.copy_names(src, tgt)

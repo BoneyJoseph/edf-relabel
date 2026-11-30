@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "edf-relabel"
-version = "1.0.0"
+version = "1.0.1"
 description = "Copy channel names from a good EDF/BDF onto EDFs of the same recording session, header only"
 readme = "README.md"
 requires-python = ">=3.10"

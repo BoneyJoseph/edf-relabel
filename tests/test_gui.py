@@ -39,21 +39,23 @@ def test_full_flow(app, tmp_path):
     make_edf(d / "day1.edf", GOOD)
     d2 = make_edf(d / "day2.edf", seed=1)
     d3 = make_edf(d / "sub" / "day3.edf", seed=2)
-    d4 = make_edf(d / "day4.edf", unit="mV", seed=3)
+    d4 = make_edf(d / "day4.edf", [n + "x" for n in GOOD], seed=3)
+    d6 = make_edf(d / "day6.edf", unit="mV", fs_override={2: 250}, seed=5)
     make_edf(d / "day5.edf", n=11, seed=4)
-    original = {p: sha(p) for p in (d2, d3, d4)}
+    original = {p: sha(p) for p in (d2, d3, d4, d6)}
 
     app._add([d])
-    assert app.source and app.source.path.name == "day1.edf"     # picked automatically
+    assert app.source is None       # two different sets of real names: no guessing
+    app._set_source(d / "day1.edf")
     states = {app.rows[i].path.name: app.rows[i].state for i in app.order}
     assert states == {"day1.edf": "source", "day2.edf": "ready", "day3.edf": "ready",
-                      "day4.edf": "held", "day5.edf": "mismatch"}
-    assert len(app._to_copy()) == 2
+                      "day4.edf": "held", "day5.edf": "mismatch", "day6.edf": "ready"}
+    assert len(app._to_copy()) == 3
 
     app._include([by_name(app, "day4.edf")], True)
-    assert len(app._to_copy()) == 3
+    assert len(app._to_copy()) == 4
     app._copy()
-    for p in (d2, d3, d4):
+    for p in (d2, d3, d4, d6):
         assert core.read_header(p).channel_labels == GOOD
         assert core.backup_path(p).exists()
     assert by_name(app, "day2.edf").state == "done"
@@ -64,7 +66,7 @@ def test_full_flow(app, tmp_path):
     assert sha(d2) == original[d2] and not core.backup_path(d2).exists()
     app.tree.selection_set(())
     app._clear_backups()
-    assert not any(core.backup_path(p).exists() for p in (d3, d4))
+    assert not any(core.backup_path(p).exists() for p in (d3, d4, d6))
     assert core.read_header(d3).channel_labels == GOOD
 
 
@@ -87,3 +89,13 @@ def test_reopen_shows_backups(app, tmp_path):
     assert row.backup
     app._clear_backups()
     assert not core.backup_path(t).exists()
+
+
+def test_auto_source(app, tmp_path):
+    d = tmp_path / "P02"
+    make_edf(d / "day1.edf", GOOD)
+    make_edf(d / "day2.edf", GOOD, seed=1)
+    make_edf(d / "day3.edf", seed=2)
+    app._add([d])
+    assert app.source and app.source.path.name == "day1.edf"
+    assert len(app._to_copy()) == 1

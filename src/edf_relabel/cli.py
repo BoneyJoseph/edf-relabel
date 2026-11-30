@@ -51,6 +51,8 @@ def cmd_copy(args) -> int:
             print(f"{t}: held back (use --include-held): {'; '.join(chk.cautions)}")
             ok = False
             continue
+        for n in chk.notes:
+            print(f"{t}: note: {n}")
         if args.dry_run:
             print(f"{t}: would change {chk.changes} names")
             continue
@@ -98,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("source")
     c.add_argument("targets", nargs="+")
     c.add_argument("--include-held", action="store_true",
-                   help="also change targets with their own names or different units/ranges")
+                   help="also change targets that already have their own names")
     c.add_argument("--dry-run", action="store_true")
     c.set_defaults(func=cmd_copy)
     for name, func, text in (("restore", cmd_restore, "put the original names back"),

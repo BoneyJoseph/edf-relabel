@@ -469,8 +469,12 @@ class App(ttk.Frame):
         if not rows or not self._source_ok():
             return
         held = sum(r.state == core.HELD for r in rows)
-        extra = (f"\n\n{held} of them {'was' if held == 1 else 'were'} held back and included "
-                 "on purpose." if held else "")
+        noted = [r for r in rows if r.check and r.check.notes]
+        extra = (f"\n\n{held} of them had their own names and {'was' if held == 1 else 'were'} "
+                 "included on purpose." if held else "")
+        if noted:
+            extra += "\n\nWorth a look first:\n" + "\n".join(
+                f"• {r.path.name}: {r.check.notes[0]}" for r in noted[:6])
         if not messagebox.askokcancel(
                 "Copy names",
                 f"Copy the {len(self.source.channels)} channel names from {self.source.path.name} "
@@ -598,6 +602,8 @@ class App(ttk.Frame):
                 lines.append(f"✗ {p}")
             for c in r.check.cautions:
                 lines.append(f"! {c}")
+            for n in r.check.notes:
+                lines.append(f"Note: {n}")
         if r.message:
             lines.append(r.message)
         if r.backup:
@@ -622,14 +628,15 @@ class App(ttk.Frame):
         if not self._source_ok():
             return ("Choose the source" + bk), "muted"
         c = r.check
+        note = f" · {c.short}" if c.notes else ""
         if r.state == core.MATCHES:
-            return "Names match the source" + bk, "ok" if r.backup else "muted"
+            return "Names match the source" + bk + note, "ok" if r.backup else "muted"
         if r.state == core.READY:
-            return f"Ready: {c.changes} names to copy" + bk, ""
+            return f"Ready: {c.changes} names to copy" + bk + note, "warn" if c.notes else ""
         if r.state == core.HELD:
             if r.include:
-                return f"Included ({c.short}): {c.changes} names" + bk, "warn"
-            return f"Held back: {c.short}", "warn"
+                return f"Included: {c.changes} names to copy (had its own names)" + bk, "warn"
+            return "Held back: has its own names", "warn"
         if r.state == core.MISMATCH:
             return f"Can't change: {c.problems[0]}", "bad"
         return "", ""
@@ -674,6 +681,10 @@ class App(ttk.Frame):
             n_go = len(self._to_copy())
             if n_go:
                 parts.append(f"{n_go} to fix")
+            noted = sum(bool(r.check and r.check.notes) for r in rows
+                        if r.state in (core.READY, core.HELD))
+            if noted:
+                parts.append(f"{noted} with a note")
             if counts[core.HELD]:
                 parts.append(f"{counts[core.HELD]} held back")
             if counts[core.MISMATCH] + counts["error"]:

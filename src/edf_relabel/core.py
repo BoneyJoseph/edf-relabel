@@ -6,11 +6,12 @@ annotation. Before the first change a copy of the target's original header is
 saved next to it (``<file>.names-backup``) so the old names can be restored;
 the backup can be deleted once the result has been checked.
 
-A target is only changed when its layout matches the source exactly (same
-format, number of signals, annotation signal position, samples per record for
-every signal and record duration). Units, ranges and the patient field are
-compared too; when one of those differs, or the target already has names of its
-own, the target is held back until it is included on purpose.
+Names are copied by channel order, skipping the annotation signal on both
+sides. The only thing that stops a copy is a different number of channels. A
+target that already has names of its own is held back until included on
+purpose. A different patient field is shown as a note. Sampling rates,
+record duration, units, ranges and dates are not compared: they can differ
+between sessions without changing the channel order.
 """
 
 from __future__ import annotations
@@ -180,75 +181,49 @@ class Check:
     status: str                              # ready | matches | held | mismatch
     problems: list[str] = field(default_factory=list)   # why it can't be changed
     cautions: list[str] = field(default_factory=list)   # why it is held back
+    notes: list[str] = field(default_factory=list)      # worth a look, doesn't stop it
     changes: int = 0                         # number of labels that would change
-    short: str = ""                          # first reason, in a few words
+    short: str = ""                          # first reason or note, in a few words
 
 
-def _diff_list(what: str, src: list[str], tgt: list[str], idx: list[int],
-               labels: list[str], limit: int = 3) -> str | None:
-    bad = [i for i in idx if src[i] != tgt[i]]
-    if not bad:
-        return None
-    shown = ", ".join(f"{labels[i] or f'#{i + 1}'} ({tgt[i] or 'blank'} vs {src[i] or 'blank'})"
-                      for i in bad[:limit])
-    more = f" and {len(bad) - limit} more" if len(bad) > limit else ""
-    return f"{what} differs on {len(bad)} channel{'s' * (len(bad) != 1)}: {shown}{more}"
+def new_label_block(src: Header, tgt: Header) -> bytes:
+    """Target's label block with the source's channel names, matched by order.
+
+    Annotation signals are skipped on both sides wherever they sit, so their
+    labels are never touched.
+    """
+    labels = list(tgt.fields["label"])
+    for s_i, t_i in zip(src.channels, tgt.channels):
+        labels[t_i] = src.fields["label"][s_i]
+    return b"".join(labels)
 
 
 def compare(src: Header, tgt: Header) -> Check:
-    """Can the source's names be written onto the target?"""
-    problems: list[str] = []
-    if src.bdf != tgt.bdf:
-        problems.append(f"format differs ({tgt.kind} vs source {src.kind})")
-    if src.ns != tgt.ns:
-        problems.append(f"{len(tgt.channels)} channels vs {len(src.channels)} in the source"
-                        if len(src.annotation_index) == len(tgt.annotation_index)
-                        else f"{tgt.ns} signals vs {src.ns} in the source")
-        return Check(MISMATCH, problems)
-    if src.annotation_index != tgt.annotation_index:
-        problems.append("annotation signal is in a different place")
-    if src.rec_dur != tgt.rec_dur:
-        problems.append(f"record duration {tgt.rec_dur} s vs {src.rec_dur} s in the source")
-    s_spr, t_spr = src.text("spr"), tgt.text("spr")
-    bad = [i for i in range(src.ns) if s_spr[i] != t_spr[i]]
-    if bad:
-        fs_note = ""
-        try:
-            dur = float(src.rec_dur)
-            if dur:
-                fs_note = (f" (e.g. channel {bad[0] + 1}: {int(t_spr[bad[0]]) / dur:g} Hz vs "
-                           f"{int(s_spr[bad[0]]) / dur:g} Hz)")
-        except ValueError:
-            pass
-        problems.append(f"sampling rate differs on {len(bad)} channel"
-                        f"{'s' * (len(bad) != 1)}{fs_note}")
-    if problems:
-        return Check(MISMATCH, problems)
+    """Can the source's names be written onto the target?
 
-    chans = src.channels
-    s_lab = src.labels
-    cautions, shorts = [], []
-    for name, what, short in (("unit", "unit", "units differ"),
-                              ("pmin", "physical minimum", "ranges differ"),
-                              ("pmax", "physical maximum", "ranges differ"),
-                              ("dmin", "digital minimum", "ranges differ"),
-                              ("dmax", "digital maximum", "ranges differ")):
-        d = _diff_list(what.capitalize(), src.text(name), tgt.text(name), chans, s_lab)
-        if d:
-            cautions.append(d)
-            shorts.append(short)
+    Only a different number of channels stops it (names are copied by order).
+    A target that already has its own names is held back. A different patient
+    field is shown as a note. Dates are not compared (admissions can run for weeks).
+    """
+    ns, nt = len(src.channels), len(tgt.channels)
+    if ns != nt:
+        return Check(MISMATCH, [f"{nt} channels vs {ns} in the source"],
+                     short=f"{nt} channels vs {ns} in the source")
+
+    notes, note_short = [], []
     if src.patient != tgt.patient:
-        cautions.append("patient field differs from the source")
-        shorts.append("patient field differs")
+        notes.append(f"patient field differs from the source ({tgt.patient or 'blank'} "
+                     f"vs {src.patient or 'blank'})")
+        note_short.append("patient differs")
 
-    changes = sum(src.fields["label"][i] != tgt.fields["label"][i] for i in chans)
+    block = new_label_block(src, tgt)
+    changes = sum(block[16 * i:16 * i + 16] != tgt.fields["label"][i] for i in tgt.channels)
     if changes == 0:
-        return Check(MATCHES, cautions=cautions)
+        return Check(MATCHES, notes=notes, short=", ".join(note_short))
     if not looks_default(tgt.channel_labels):
-        cautions.insert(0, "already has its own channel names, not default ones")
-        shorts.insert(0, "has its own names")
-    short = ", ".join(dict.fromkeys(shorts))
-    return Check(HELD if cautions else READY, cautions=cautions, changes=changes, short=short)
+        return Check(HELD, cautions=["already has its own channel names, not default ones"],
+                     notes=notes, changes=changes, short="has its own names")
+    return Check(READY, notes=notes, changes=changes, short=", ".join(note_short))
 
 
 # ---------------------------------------------------------------------------
@@ -312,10 +287,7 @@ def copy_names(src: Header, target: Path) -> tuple[Header, bool]:
         chk = compare(src, tgt)
         if chk.status == MISMATCH:
             raise EdfError("; ".join(chk.problems))
-        labels = list(tgt.fields["label"])
-        for i in src.channels:
-            labels[i] = src.fields["label"][i]
-        block = b"".join(labels)
+        block = new_label_block(src, tgt)
         if block == tgt.label_block:
             return tgt, False
         bak = backup_path(target)

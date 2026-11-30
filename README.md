@@ -25,14 +25,22 @@ A 24 h file is fixed in well under a second, with no extra disk space for a copy
 4. Check the renamed files (e.g. in Persyst: does EKG look like an ECG?), then
    **Clear backups**. **Restore names** puts the original names back instead.
 
-Each target is checked against the source first. Hover a row for details.
+Names are copied by channel order: the source's 1st channel name goes onto the
+target's 1st channel, and so on. The annotation signal is skipped on both sides,
+wherever it sits, so it is never renamed. Hover a row for details.
 
 | Status | Meaning |
 |---|---|
-| **Ready** | Same layout as the source and default names: will be fixed. |
-| **Held back** | Same layout, but the target already has its own names, or units, physical/digital ranges or the patient field differ. Right-click → *Include anyway* to fix it on purpose. |
-| **Can't change** | Different format (EDF vs BDF), number of channels, annotation position, record duration or sampling rate on any channel. Never written to. |
+| **Ready** | Same number of channels as the source and default names: will be fixed. If the patient field differs from the source, the row says so (amber) but is still fixed. |
+| **Held back** | The target already has its own names. Right-click → *Include anyway* to fix it on purpose. |
+| **Can't change** | Different number of channels: there is no right mapping. Never written to. |
 | **Names match** | Already has the source's names. |
+
+Sampling rate, record duration, units, ranges, EDF vs BDF and recording dates are
+**not** compared: they can differ between days of one session (machines drift
+slightly, admissions can run for weeks) without changing the channel order. The app
+trusts that the montage didn't change within the session; checking the renamed files
+before clearing the backups is what confirms it.
 
 ### Backups
 
@@ -76,6 +84,7 @@ python -m edf_relabel      # run from source
 
 | Version | Changes |
 |---|---|
+| 1.0.1 | Checks relaxed to what affects the name mapping: only a different channel count stops a copy; own names hold a file back; patient field is a note. Sampling rate, record duration, units, ranges, EDF vs BDF and dates no longer compared. Annotation signal skipped wherever it sits. |
 | 1.0.0 | First version: source/targets, in-place label copy with header backup, checks, restore, clear backups, command line |
 
 Boney Joseph, M.B.B.S. | Bioelectronics Neurophysiology and Engineering Lab
