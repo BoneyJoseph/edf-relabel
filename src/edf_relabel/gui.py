@@ -98,7 +98,8 @@ class App(ttk.Frame):
                ("status", "Status", 300, "w"))
 
     def __init__(self, root: tk.Tk):
-        self.theme = Theme(root)
+        self.theme = getattr(root, "_bnel_theme", None) or Theme(root)   # once per root
+        root._bnel_theme = self.theme
         u = self.theme.u
         super().__init__(root, padding=(u(12), u(10), u(12), u(4)))
         self.root = root
